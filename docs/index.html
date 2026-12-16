@@ -1,0 +1,1186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Steam Linux Stack Fix — Headcrab, Millennium v3.7, LuaTools v1.9 &amp; ACCELA</title>
+  <meta name="description" content="Complete engineering postmortem, architecture map, and reproducible fixes for Headcrab, SLSsteam, Millennium v3.7.0, LuaToolsLinux v1.9, and ACCELA on 64-bit SteamRT3 (steamrt64) Linux." />
+  <style>
+    :root {
+      --bg: #090e17;
+      --bg-elev: #101827;
+      --bg-card: #131f33;
+      --bg-code: #0a101b;
+      --border: rgba(102, 192, 244, 0.18);
+      --border-strong: rgba(102, 192, 244, 0.42);
+      --text: #e6edf7;
+      --text-muted: #93a4bd;
+      --accent: #66c0f4;
+      --accent-soft: rgba(102, 192, 244, 0.14);
+      --green: #34d399;
+      --green-soft: rgba(52, 211, 153, 0.14);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.14);
+      --red: #fb7185;
+      --red-soft: rgba(251, 113, 133, 0.14);
+      --purple: #a78bfa;
+      --purple-soft: rgba(167, 139, 250, 0.14);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, sans-serif;
+      --radius: 14px;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background:
+        radial-gradient(1200px 600px at 15% -10%, rgba(102, 192, 244, 0.12), transparent 60%),
+        radial-gradient(900px 500px at 85% 0%, rgba(52, 211, 153, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: rgba(102, 192, 244, 0.1);
+      color: #b7e1fb;
+      padding: 0.14em 0.42em;
+      border-radius: 6px;
+      border: 1px solid rgba(102, 192, 244, 0.14);
+    }
+
+    /* Nav */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(14px);
+      background: rgba(9, 14, 23, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0.85rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .brand-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 12px var(--green);
+    }
+    .nav-links {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .nav-links a {
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      padding: 0.35rem 0.7rem;
+      border-radius: 8px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-links a:hover {
+      background: var(--accent-soft);
+      color: var(--text);
+      text-decoration: none;
+    }
+    .gh-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid var(--border);
+      color: var(--text) !important;
+      font-weight: 600;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 2.2rem 1.25rem 4.5rem;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 2.2rem;
+      border-radius: 20px;
+      background: linear-gradient(145deg, rgba(19, 31, 51, 0.95), rgba(13, 21, 35, 0.95));
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow);
+      margin-bottom: 2rem;
+    }
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.55rem;
+      margin-bottom: 1rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 0.28rem 0.7rem;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+    .badge-green { background: var(--green-soft); color: var(--green); border-color: rgba(52, 211, 153, 0.3); }
+    .badge-blue { background: var(--accent-soft); color: var(--accent); border-color: rgba(102, 192, 244, 0.3); }
+    .badge-amber { background: var(--amber-soft); color: var(--amber); border-color: rgba(251, 191, 36, 0.3); }
+    .badge-purple { background: var(--purple-soft); color: var(--purple); border-color: rgba(167, 139, 250, 0.3); }
+    .badge-red { background: var(--red-soft); color: var(--red); border-color: rgba(251, 113, 133, 0.3); }
+
+    h1 {
+      margin: 0 0 0.75rem;
+      font-size: clamp(1.75rem, 3.3vw, 2.65rem);
+      line-height: 1.18;
+      letter-spacing: -0.03em;
+    }
+    .lead {
+      margin: 0 0 1.4rem;
+      color: var(--text-muted);
+      font-size: 1.05rem;
+      max-width: 78ch;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 0.85rem;
+      margin-top: 1.3rem;
+    }
+    .kpi {
+      background: rgba(9, 14, 23, 0.65);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+    }
+    .kpi-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+    .kpi-val {
+      font-size: 1.08rem;
+      font-weight: 700;
+      margin-top: 0.25rem;
+      color: var(--text);
+    }
+    .kpi-sub {
+      font-size: 0.8rem;
+      color: var(--green);
+      margin-top: 0.15rem;
+    }
+
+    section { margin-top: 2.8rem; }
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 1.15rem;
+    }
+    h2 {
+      margin: 0;
+      font-size: 1.45rem;
+      letter-spacing: -0.02em;
+    }
+    .section-desc {
+      margin: 0.25rem 0 0;
+      color: var(--text-muted);
+      font-size: 0.94rem;
+    }
+
+    /* Interactive Architecture */
+    .arch-box {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.35rem;
+      box-shadow: var(--shadow);
+    }
+    .arch-flow {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 0.85rem;
+      align-items: stretch;
+    }
+    .arch-node {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.95rem;
+      cursor: pointer;
+      text-align: left;
+      color: inherit;
+      font-family: inherit;
+      transition: transform 0.15s, border-color 0.15s, background 0.15s;
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+    .arch-node:hover, .arch-node.active {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+      background: rgba(102, 192, 244, 0.09);
+    }
+    .arch-step {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--accent);
+    }
+    .arch-title { font-weight: 700; font-size: 0.98rem; }
+    .arch-sub { font-size: 0.82rem; color: var(--text-muted); }
+    .arch-detail {
+      margin-top: 1.1rem;
+      padding: 1rem 1.15rem;
+      border-radius: 12px;
+      background: var(--bg-code);
+      border: 1px solid var(--border-strong);
+    }
+    .arch-detail h3 { margin: 0 0 0.4rem; font-size: 1.05rem; color: var(--accent); }
+    .arch-detail p { margin: 0.25rem 0; color: var(--text-muted); font-size: 0.92rem; }
+
+    /* Filters */
+    .controls {
+      display: flex;
+      gap: 0.65rem;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-bottom: 1.2rem;
+    }
+    .filter-btn {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 0.45rem 0.85rem;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .filter-btn:hover { color: var(--text); border-color: var(--accent); }
+    .filter-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .search-input {
+      margin-left: auto;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 0.48rem 0.85rem;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      min-width: 230px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+
+    /* Stage Cards */
+    .stages { display: flex; flex-direction: column; gap: 1.15rem; }
+    .stage-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.35rem 1.45rem;
+      box-shadow: var(--shadow);
+    }
+    .stage-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.75rem;
+    }
+    .stage-title {
+      margin: 0.25rem 0 0;
+      font-size: 1.18rem;
+      font-weight: 700;
+    }
+    .stage-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 0.9rem;
+      margin-top: 0.85rem;
+    }
+    .panel {
+      background: rgba(9, 14, 23, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.85rem 1rem;
+    }
+    .panel-label {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 0.35rem;
+      display: block;
+    }
+    .lbl-red { color: var(--red); }
+    .lbl-amber { color: var(--amber); }
+    .lbl-green { color: var(--green); }
+    .lbl-blue { color: var(--accent); }
+    .panel p, .panel ul { margin: 0; font-size: 0.9rem; color: var(--text-muted); }
+    .panel ul { padding-left: 1.1rem; }
+    .panel li { margin: 0.25rem 0; }
+
+    /* Code blocks */
+    .code-wrap {
+      position: relative;
+      margin-top: 0.85rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-code);
+      overflow: hidden;
+    }
+    .code-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.42rem 0.85rem;
+      background: rgba(255, 255, 255, 0.03);
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+    .copy-btn {
+      background: rgba(102, 192, 244, 0.12);
+      border: 1px solid rgba(102, 192, 244, 0.28);
+      color: var(--accent);
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 0.2rem 0.6rem;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(102, 192, 244, 0.22); }
+    pre {
+      margin: 0;
+      padding: 0.9rem 1rem;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 0.82rem;
+      line-height: 1.5;
+      color: #d7e3f4;
+    }
+
+    /* Tabs for patches */
+    .tabs {
+      display: flex;
+      gap: 0.45rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.75rem;
+    }
+    .tab-btn {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 0.45rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.84rem;
+      font-family: var(--mono);
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--bg-elev);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.8rem 1rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: rgba(255, 255, 255, 0.03);
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    tr:last-child td { border-bottom: none; }
+
+    footer {
+      margin-top: 4rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 0.88rem;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    @media (max-width: 640px) {
+      .hero { padding: 1.35rem; }
+      .search-input { width: 100%; margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Steam Linux Stack Fix</span>
+      </div>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#architecture">Architecture</a>
+        <a href="#timeline">6-Stage Fixes</a>
+        <a href="#patches">Patches &amp; Configs</a>
+        <a href="#evidence">Verification Logs</a>
+        <a href="#inventory">File Map</a>
+        <a class="gh-pill" href="https://github.com/Akramx15/steam-linux-stack-fix" target="_blank" rel="noopener">GitHub Repo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero" aria-label="Overview">
+      <div class="badge-row">
+        <span class="badge badge-green">End-to-End Verified</span>
+        <span class="badge badge-blue">Fedora 45 &bull; SteamRT3 (steamrt64)</span>
+        <span class="badge badge-purple">Millennium v3.7.0 &bull; LuaToolsLinux v1.9</span>
+        <span class="badge badge-amber">ACCELA WebSocket CM (:443)</span>
+      </div>
+      <h1>Recovering Headcrab, Millennium v3.7, LuaTools v1.9 &amp; ACCELA on 64-bit Linux Steam</h1>
+      <p class="lead">
+        A complete root-cause engineering log and reproducible patchset resolving cascading failures across Valve&rsquo;s 64-bit <code>steamrt64</code> client migration, Millennium&rsquo;s v3.7.0 theme/SDK changes, Steam&rsquo;s pressure-vessel container isolation, and ISP/firewall timeouts on Steam CM port <code>27017</code>.
+      </p>
+
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-label">Steam Client Runtime</div>
+          <div class="kpi-val">Native <code>steamrt64</code></div>
+          <div class="kpi-sub">Manifest v1794536281 matched</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Millennium Core</div>
+          <div class="kpi-val">v3.7.0 (64-bit)</div>
+          <div class="kpi-sub">32/64/rt64 libXtst hooks active</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">LuaTools Bridge</div>
+          <div class="kpi-val">v1.9 + Python 3.15</div>
+          <div class="kpi-sub">Host systemd RPC on :38495</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Privacy Hardening</div>
+          <div class="kpi-val"><code>donateKeys: false</code></div>
+          <div class="kpi-sub">Key donation disabled at startup</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">ACCELA Transport</div>
+          <div class="kpi-val">WebSocket CM :443</div>
+          <div class="kpi-sub">Bypassed blocked TCP :27017</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture -->
+    <section id="architecture">
+      <div class="section-head">
+        <div>
+          <h2>Runtime Architecture &amp; Boundary Map</h2>
+          <p class="section-desc">Click any component below to inspect how it runs inside or outside Steam&rsquo;s <code>pressure-vessel</code> sandbox and which fix keeps it working.</p>
+        </div>
+      </div>
+
+      <div class="arch-box">
+        <div class="arch-flow" id="archFlow">
+          <button type="button" class="arch-node active" data-node="headcrab">
+            <span class="arch-step">01 &bull; Launcher</span>
+            <span class="arch-title">Headcrab + SLSsteam</span>
+            <span class="arch-sub"><code>LD_AUDIT</code> + <code>steam.cfg</code></span>
+          </button>
+          <button type="button" class="arch-node" data-node="millennium">
+            <span class="arch-step">02 &bull; Injector</span>
+            <span class="arch-title">Millennium v3.7.0</span>
+            <span class="arch-sub"><code>steamrt64/libXtst.so.6</code></span>
+          </button>
+          <button type="button" class="arch-node" data-node="cef">
+            <span class="arch-step">03 &bull; Store WebView</span>
+            <span class="arch-title"><code>millennium.host</code> + Bridge</span>
+            <span class="arch-sub"><code>themes/LuaTools</code> + <code>defineProperty</code></span>
+          </button>
+          <button type="button" class="arch-node" data-node="systemd">
+            <span class="arch-step">04 &bull; Host Daemon</span>
+            <span class="arch-title"><code>luatools-bridge.service</code></span>
+            <span class="arch-sub">Python 3.15 RPC <code>127.0.0.1:38495</code></span>
+          </button>
+          <button type="button" class="arch-node" data-node="accela">
+            <span class="arch-step">05 &bull; Downloader</span>
+            <span class="arch-title">ACCELA + DepotDownloader</span>
+            <span class="arch-sub"><code>sitecustomize.py</code> &rarr; WS :443</span>
+          </button>
+        </div>
+        <div class="arch-detail" id="archDetail">
+          <h3>01 &bull; Headcrab (<code>h3adcr-b</code>) + <code>SLSsteam.so</code></h3>
+          <p><strong>Role:</strong> Headcrab wraps <code>~/.local/share/Steam/steam.sh</code>, checks <code>package/steam_client_steamrt64.manifest</code> against <code>HeadcrabCompatibleClientVer=1794536281</code>, keeps <code>steam.cfg</code> inhibiting unwanted client self-updates, and injects <code>SLSsteam.so</code> via <code>LD_AUDIT</code>.</p>
+          <p><strong>Why it tripped initially:</strong> While Steam was mid-update, <code>steam_client_steamrt64.manifest</code> had not finished downloading yet, so Headcrab fell back to checking <code>steam_client_publicbeta_steamrt64.manifest</code> and printed an empty version. Once Steam finished updating to <code>1794536281</code>, <code>SLSsteam.so</code> loaded cleanly.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6-Stage Timeline -->
+    <section id="timeline">
+      <div class="section-head">
+        <div>
+          <h2>6-Stage Diagnostic &amp; Repair Log</h2>
+          <p class="section-desc">Every failure observed during recovery, its root cause in source/logs, and the exact fix applied.</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button type="button" class="filter-btn active" data-filter="all">All (6)</button>
+        <button type="button" class="filter-btn" data-filter="headcrab">Headcrab</button>
+        <button type="button" class="filter-btn" data-filter="millennium">Millennium 3.7</button>
+        <button type="button" class="filter-btn" data-filter="luatools">LuaTools 1.9</button>
+        <button type="button" class="filter-btn" data-filter="privacy">Privacy</button>
+        <button type="button" class="filter-btn" data-filter="accela">ACCELA / Network</button>
+        <input type="search" id="stageSearch" class="search-input" placeholder="Search logs, files, ports (e.g. 27017, CSP)..." aria-label="Search stages" />
+      </div>
+
+      <div class="stages" id="stagesList">
+        <!-- Stage 1 -->
+        <article class="stage-card" data-cat="headcrab">
+          <div class="stage-top">
+            <div>
+              <span class="badge badge-green">Stage 1 &bull; Resolved</span>
+              <h3 class="stage-title">Headcrab <code>SteamClientVersion Incompatible</code> &amp; Missing Manifest</h3>
+            </div>
+            <span class="badge badge-blue">Headcrab / SLSsteam</span>
+          </div>
+          <div class="stage-grid">
+            <div class="panel">
+              <span class="panel-label lbl-red">Symptom</span>
+              <p>Running <code>headcrab.sh</code> logged <code>grep: steam_client_publicbeta_steamrt64.manifest: No such file</code>, empty <code>SteamClientVersion</code>, <code>ClientCompatCheck: SteamClientVersion Incompatible</code>, and <code>Not present: ~/.local/share/SLSsteam/path/steam</code>.</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-amber">Root Cause</span>
+              <p>The system runs native Steam (<code>~/.local/share/Steam</code>), not Flatpak. Steam was mid-update/reinstall when Headcrab ran, so <code>package/steam_client_steamrt64.manifest</code> was temporarily absent, causing <code>NativeClientCheck()</code> to fall into its <code>else</code> branch looking for the beta manifest.</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-green">Fix &amp; Outcome</span>
+              <p>Let Steam finish writing its package directory (manifest version <code>1794536281</code>), matching <code>HeadcrabCompatibleClientVer=1794536281</code>. Re-running Headcrab restored <code>steam.sh</code> + <code>SLSsteam.so</code>, confirmed by <code>[Notify|Info] Loaded successfully</code> in <code>~/.SLSsteam.log</code>.</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Stage 2 -->
+        <article class="stage-card" data-cat="millennium">
+          <div class="stage-top">
+            <div>
+              <span class="badge badge-green">Stage 2 &bull; Resolved</span>
+              <h3 class="stage-title">Millennium Preload Missing After <code>steamrt64</code> 64-bit Client Migration</h3>
+            </div>
+            <span class="badge badge-purple">Millennium v3.7.0</span>
+          </div>
+          <div class="stage-grid">
+            <div class="panel">
+              <span class="panel-label lbl-red">Symptom</span>
+              <p>Even with SLSsteam active, the store page add button vanished. Inspecting <code>/proc/&lt;pid&gt;/maps</code> showed zero <code>millennium</code> shared objects loaded into either <code>steamrt64/steam</code> or <code>steamwebhelper</code>.</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-amber">Root Cause</span>
+              <p>The previous Millennium install only linked <code>ubuntu12_32/libXtst.so.6 &rarr; libmillennium_bootstrap_86x.so</code> for the legacy 32-bit client. Steam&rsquo;s 64-bit <code>steamrt64</code> runtime runs inside a <code>pressure-vessel</code> container requiring 64-bit container-relative hooks via <code>/run/host/usr/lib/millennium/</code>.</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-green">Fix &amp; Outcome</span>
+              <p>Downloaded and SHA-256 verified official Millennium <code>v3.7.0</code> (<code>e25d567a...</code>), installed binaries to <code>/usr/lib/millennium</code>, set executable bits on <code>libmillennium_pvs64</code> &amp; LuaVM binaries, and wired all three <code>libXtst.so.6</code> symlinks (<code>ubuntu12_32</code>, <code>ubuntu12_64</code>, <code>steamrt64</code>).</p>
+            </div>
+          </div>
+          <div class="code-wrap">
+            <div class="code-bar"><span>Verify 32-bit, 64-bit, and SteamRT3 preload symlinks</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>S="$HOME/.steam/steam"
+ln -sf /usr/lib/millennium/libmillennium_bootstrap_x86.so              "$S/ubuntu12_32/libXtst.so.6"
+ln -sf /usr/lib/millennium/libmillennium_bootstrap_hhx64.so            "$S/ubuntu12_64/libXtst.so.6"
+ln -sf /usr/lib/millennium/libmillennium_hhx64.so                      "$S/ubuntu12_64/libmillennium_hhx64.so"
+ln -sf /run/host/usr/lib/millennium/libmillennium_bootstrap_x64.so     "$S/steamrt64/libXtst.so.6"</pre>
+          </div>
+        </article>
+
+        <!-- Stage 3 -->
+        <article class="stage-card" data-cat="luatools">
+          <div class="stage-top">
+            <div>
+              <span class="badge badge-green">Stage 3 &bull; Resolved</span>
+              <h3 class="stage-title">LuaToolsLinux 1.7 &rarr; 1.9 Upgrade &amp; Containerized <code>python3</code> Failure</h3>
+            </div>
+            <span class="badge badge-blue">LuaTools / systemd</span>
+          </div>
+          <div class="stage-grid">
+            <div class="panel">
+              <span class="panel-label lbl-red">Symptom</span>
+              <p>LuaTools 1.7 flagged an outdated plugin warning. After upgrading to 1.9, <code>/tmp/luatools_bridge.log</code> failed with <code>python3: command not found</code>, and the plugin&rsquo;s existing <code>.venv</code> pointed to missing Python 3.14 (host upgraded to Python 3.15).</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-amber">Root Cause</span>
+              <p>LuaTools 1.9 uses a Lua loader (<code>main.lua</code>) that spawns a Python HTTP RPC server (<code>web_bridge_server.py</code> on <code>127.0.0.1:38495</code>) via <code>os.execute("nohup bash -c ...")</code>. Inside Steam&rsquo;s <code>pressure-vessel</code> container, host <code>python3</code> is unavailable.</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-green">Fix &amp; Outcome</span>
+              <p>Upgraded plugin files to v1.9 while preserving user configs/keys, rebuilt <code>.venv</code> on Python 3.15 (<code>httpx==0.27.2</code>, <code>beautifulsoup4</code>, <code>ruamel.yaml==0.18.6</code>), and moved <code>web_bridge_server.py</code> into a persistent host user service: <code>luatools-bridge.service</code>.</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Stage 4 -->
+        <article class="stage-card" data-cat="millennium luatools">
+          <div class="stage-top">
+            <div>
+              <span class="badge badge-green">Stage 4 &bull; Resolved</span>
+              <h3 class="stage-title">Millennium 3.7 Theme Path Shift, SDK Global Clobber &amp; Chrome 126 PNA</h3>
+            </div>
+            <span class="badge badge-purple">Source-Level Fix</span>
+          </div>
+          <div class="stage-grid">
+            <div class="panel">
+              <span class="panel-label lbl-red">Symptoms Observed</span>
+              <ul>
+                <li><code>cef_log.txt</code> logged CSP refusals for <code>https://millennium.host/v1/themes/LuaTools/...</code> on boot.</li>
+                <li>After CSP bypass reload, zero requests ever reached <code>127.0.0.1:38495</code>.</li>
+                <li>Historical logs also showed <code>MutationObserver</code> throwing when <code>document.body</code> was <code>null</code>.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-amber">4 Root Causes in Source</span>
+              <ul>
+                <li><strong>Path shift (<code>http_hooks.cc</code>):</strong> <code>add_browser_js("LuaTools/...")</code> serves from <code>~/.steam/steam/millennium/themes/LuaTools/</code>, whereas <code>main.lua</code> copied files only to <code>steamui/LuaTools/</code> (404!).</li>
+                <li><strong>Global overwrite (<code>millennium-api.ts:194</code>):</strong> SDK&rsquo;s <code>startBrowser()</code> runs <code>window.Millennium = Millennium</code>, overwriting <code>luatools_bridge.js</code> and routing <code>HasLuaToolsForApp</code> to Lua FFI (silent rejection).</li>
+                <li><strong>Chrome 126 PNA:</strong> HTTPS &rarr; <code>http://127.0.0.1</code> CORS preflight benefits from <code>Access-Control-Allow-Private-Network: true</code>.</li>
+                <li><strong>Unloaded DOM:</strong> <code>luatools.js:4083</code> observed <code>document.body</code> without checking readiness.</li>
+              </ul>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-green">Fixes Applied</span>
+              <ul>
+                <li>Symlinked <code>~/.local/share/Steam/millennium/themes/LuaTools &rarr; ../../steamui/LuaTools</code> + added sync logic in <code>main.lua</code>.</li>
+                <li>Replaced <code>luatools_bridge.js</code> with an <code>Object.defineProperty(window, 'Millennium', ...)</code> wrapper that intercepts overwrites and routes <code>luatools</code> calls to <code>127.0.0.1:38495/rpc</code>.</li>
+                <li>Added <code>Access-Control-Allow-Private-Network: true</code> in <code>web_bridge_server.py</code> and guarded <code>MutationObserver</code> in <code>luatools.js</code>.</li>
+              </ul>
+            </div>
+          </div>
+        </article>
+
+        <!-- Stage 5 -->
+        <article class="stage-card" data-cat="privacy luatools">
+          <div class="stage-top">
+            <div>
+              <span class="badge badge-green">Stage 5 &bull; Hardened</span>
+              <h3 class="stage-title">Disabled Automatic Decryption Key Upload (<code>donateKeys</code>)</h3>
+            </div>
+            <span class="badge badge-amber">Privacy</span>
+          </div>
+          <div class="stage-grid">
+            <div class="panel">
+              <span class="panel-label lbl-red">Behavior Found</span>
+              <p>On every startup, <code>auto_update.py:_check_and_donate_keys()</code> calls <code>donate_keys.py</code> to extract local depot decryption keys and AppIDs and POST them to an external HTTP endpoint (<code>Donated AppIDs : 15 - Resp : 200</code>).</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-green">Fix &amp; Verification</span>
+              <p>Set <code>"donateKeys": false</code> in <code>backend/data/settings.json</code> and changed <code>default=False</code> in <code>backend/settings/options.py</code>. Verified via <code>GetSettingsConfig</code> RPC (<code>'donateKeys': False</code>) and confirmed zero key-donation requests in <code>journalctl --user -u luatools-bridge</code>.</p>
+            </div>
+          </div>
+        </article>
+
+        <!-- Stage 6 -->
+        <article class="stage-card" data-cat="accela">
+          <div class="stage-top">
+            <div>
+              <span class="badge badge-green">Stage 6 &bull; Resolved</span>
+              <h3 class="stage-title">ACCELA Infinite Hang on Steam CM Port <code>27017</code> &rarr; WebSocket <code>:443</code> Patch</h3>
+            </div>
+            <span class="badge badge-blue">Network / Python</span>
+          </div>
+          <div class="stage-grid">
+            <div class="panel">
+              <span class="panel-label lbl-red">Symptom</span>
+              <p>Clicking <em>Add via LuaTools</em> downloaded the ZIP and launched <code>ACCELA.AppImage</code>, which froze indefinitely at: <code>Attempting to fetch app info for AppID ... using steam.client...</code> and <code>Attempting connection to ('...', 27017)</code>.</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-amber">Root Cause</span>
+              <p>Outbound TCP to Valve <code>netfilter</code> CM port <code>27017</code> is dropped on the network (<code>SYN-SENT</code> waiting ~130s per server). Meanwhile, Steam&rsquo;s own client (<code>connection_log.txt</code>) and <code>DepotDownloader.dll</code> (SteamKit2) connect instantly over <strong>WebSockets on port 443</strong>. ACCELA&rsquo;s Python <code>steam.client.SteamClient()</code> defaults to <code>PROTOCOL_TCP</code>, sets no socket timeout, and fails to reset <code>WSConnection</code> state on retry.</p>
+            </div>
+            <div class="panel">
+              <span class="panel-label lbl-green">Fix &amp; Outcome</span>
+              <p>Injected a clean <code>PYTHONPATH</code> shim (<code>ws_patch/sitecustomize.py</code>) via <code>ACCELA/run.sh</code> without altering the AppImage: forces <code>CMClient.PROTOCOL_WEBSOCKET</code>, sorts port <code>443</code> CMs first, adds an 8s connect timeout, resets <code>WSConnection</code> per attempt, checks handshake completion, and caps disconnect wait to 3s. Result: full metadata fetch + depot picker in ~7 seconds.</p>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Patches & Scripts -->
+    <section id="patches">
+      <div class="section-head">
+        <div>
+          <h2>Patches, Services &amp; Helper Snippets</h2>
+          <p class="section-desc">All reusable files shipped in this repository. Copy directly or run <code>scripts/apply-all-fixes.sh</code>.</p>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-tab="t-ws">sitecustomize.py</button>
+        <button type="button" class="tab-btn" data-tab="t-run">ACCELA/run.sh</button>
+        <button type="button" class="tab-btn" data-tab="t-bridge">luatools_bridge.js</button>
+        <button type="button" class="tab-btn" data-tab="t-unit">luatools-bridge.service</button>
+        <button type="button" class="tab-btn" data-tab="t-apply">apply-all-fixes.sh</button>
+      </div>
+
+      <div class="tab-panel active" id="t-ws">
+        <div class="code-wrap">
+          <div class="code-bar"><span>~/.local/share/ACCELA/ws_patch/sitecustomize.py</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>"""Force steam.client CM connections to use WebSockets with short timeouts."""
+
+try:
+    from gevent import socket as _gsocket
+    from wsproto import WSConnection as _WSConnection
+    from wsproto.connection import ConnectionType as _ConnectionType, ConnectionState as _ConnectionState
+    from steam.core import cm as _cm
+    from steam.core import connection as _conn
+
+    _orig_cm_init = _cm.CMClient.__init__
+
+    def _ws_cm_init(self, protocol=_cm.CMClient.PROTOCOL_WEBSOCKET):
+        if protocol == _cm.CMClient.PROTOCOL_TCP:
+            protocol = _cm.CMClient.PROTOCOL_WEBSOCKET
+        return _orig_cm_init(self, protocol=protocol)
+
+    _cm.CMClient.__init__ = _ws_cm_init
+
+    _orig_iter = _cm.CMServerList.__iter__
+
+    def _prefer_443_iter(self):
+        addrs = list(_orig_iter(self))
+        addrs.sort(key=lambda a: 0 if a[1] == 443 else 1)
+        return iter(addrs)
+
+    _cm.CMServerList.__iter__ = _prefer_443_iter
+
+    def _ws_new_socket(self):
+        self.socket = None
+        self.ws = _WSConnection(_ConnectionType.CLIENT)
+        self.raw_socket = _gsocket.socket(_gsocket.AF_INET, _gsocket.SOCK_STREAM)
+        self.raw_socket.settimeout(8)
+
+    _orig_ws_connect = _conn.WebsocketConnection._connect
+
+    def _ws_connect(self, server_addr):
+        _orig_ws_connect(self, server_addr)
+        if self.socket is None:
+            try:
+                self.raw_socket.close()
+            except OSError:
+                pass
+            raise OSError(f"WebSocket connection failed: {server_addr}")
+        try:
+            self.socket.settimeout(None)
+            self.raw_socket.settimeout(None)
+        except OSError:
+            pass
+
+    _orig_conn_connect = _conn.Connection.connect
+
+    def _checked_connect(self, server_addr):
+        ok = _orig_conn_connect(self, server_addr)
+        if ok and not self.event_connected.is_set():
+            self.disconnect()
+            return False
+        return ok
+
+    def _ws_disconnect(self):
+        self.event_wsdisconnected.clear()
+        if getattr(self, "ws", None) is not None and self.ws.state == _ConnectionState.OPEN and self.socket is not None:
+            try:
+                self.socket.sendall(self.ws.send(_conn.wsevents.CloseConnection(code=1000, reason="disconnect")))
+                self.socket.shutdown(_gsocket.SHUT_WR)
+                self.event_wsdisconnected.wait(timeout=3)
+            except OSError:
+                pass
+        _conn.Connection.disconnect(self)
+
+    _conn.WebsocketConnection._new_socket = _ws_new_socket
+    _conn.WebsocketConnection._connect = _ws_connect
+    _conn.Connection.connect = _checked_connect
+    _conn.WebsocketConnection.disconnect = _ws_disconnect
+except Exception:
+    pass</pre>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="t-run">
+        <div class="code-wrap">
+          <div class="code-bar"><span>~/.local/share/ACCELA/run.sh</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>#!/usr/bin/env bash
+set -euo pipefail
+ACCELA_INSTALL_DIR="$(cd -- "$(dirname -- "$(realpath -- "$0")")" && pwd)"
+cd -- "$ACCELA_INSTALL_DIR"
+export PYTHONPATH="$ACCELA_INSTALL_DIR/ws_patch${PYTHONPATH:+:$PYTHONPATH}"
+exec "$ACCELA_INSTALL_DIR/ACCELA.AppImage" "$@"</pre>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="t-bridge">
+        <div class="code-wrap">
+          <div class="code-bar"><span>~/.steam/steam/steamui/LuaTools/luatools_bridge.js (and main.lua)</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>(function(){
+    if (typeof window === 'undefined') return;
+    function luaToolsCallServerMethod(plugin, method, args) {
+        var payload = {
+            method: String(method || ''),
+            args: (args && typeof args === 'object') ? args : {}
+        };
+        return fetch('http://127.0.0.1:38495/rpc', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        }).then(function(res) {
+            if (!res || !res.ok) throw new Error('LuaTools bridge unavailable');
+            return res.json();
+        }).then(function(body) {
+            if (!body || body.success !== true) {
+                throw new Error((body && body.error) ? String(body.error) : 'RPC failed');
+            }
+            return body.result;
+        });
+    }
+    function wrapMillennium(obj) {
+        if (!obj || typeof obj !== 'object') obj = {};
+        var origCall = (typeof obj.callServerMethod === 'function' && !obj.callServerMethod.__isLuaToolsBridge)
+            ? obj.callServerMethod.bind(obj)
+            : null;
+        var wrapped = function(plugin, method, args) {
+            if (!plugin || String(plugin).toLowerCase() === 'luatools' || !origCall) {
+                return luaToolsCallServerMethod(plugin, method, args);
+            }
+            return origCall(plugin, method, args);
+        };
+        wrapped.__isLuaToolsBridge = true;
+        obj.callServerMethod = wrapped;
+        return obj;
+    }
+    var current = wrapMillennium(window.Millennium);
+    try {
+        Object.defineProperty(window, 'Millennium', {
+            configurable: true,
+            enumerable: true,
+            get: function() { return current; },
+            set: function(v) { current = wrapMillennium(v); }
+        });
+    } catch (_) {
+        window.Millennium = current;
+    }
+})();</pre>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="t-unit">
+        <div class="code-wrap">
+          <div class="code-bar"><span>~/.config/systemd/user/luatools-bridge.service</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>[Unit]
+Description=LuaTools web bridge (outside Steam container)
+
+[Service]
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/.local/share/millennium/plugins/luatools/.venv/bin/python3 %h/.local/share/millennium/plugins/luatools/backend/web_bridge_server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target</pre>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="t-apply">
+        <div class="code-wrap">
+          <div class="code-bar"><span>Run idempotent userspace fixes from repo root</span><button type="button" class="copy-btn">Copy</button></div>
+<pre># Preview changes without modifying anything:
+./scripts/apply-all-fixes.sh --dry-run
+
+# Apply userspace fixes (themes symlink, systemd bridge, ACCELA WS patch, donateKeys off):
+./scripts/apply-all-fixes.sh</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Evidence -->
+    <section id="evidence">
+      <div class="section-head">
+        <div>
+          <h2>Sanitized Verification Evidence</h2>
+          <p class="section-desc">Direct terminal and log observations captured after every fix was deployed.</p>
+        </div>
+      </div>
+
+      <div class="stage-grid">
+        <div class="panel">
+          <span class="panel-label lbl-green">1. SLSsteam + Headcrab Compat</span>
+          <div class="code-wrap">
+            <div class="code-bar"><span>~/.SLSsteam.log &amp; console-linux.txt</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>SteamClientChannel: Stable
+SteamClientType: Native
+HeadcrabClientVersion: 1794536281
+[Info] steamclient.so loaded from steamrt64/steamclient.so
+[Notify|Info] Loaded successfully</pre>
+          </div>
+        </div>
+
+        <div class="panel">
+          <span class="panel-label lbl-green">2. LuaTools Bridge + Button Injection</span>
+          <div class="code-wrap">
+            <div class="code-bar"><span>journalctl --user -u luatools-bridge</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>[Log] AutoUpdate: Background updates disabled.
+[JS LOG] LuaTools script loaded
+[JS LOG] LuaTools: Injected context menu items for appid=1030300
+[JS LOG] LuaTools delegated click
+[Log] LuaTools: StartAddViaLuaTools appid=1030300
+[Log] LuaTools: Download complete -&gt; .../temp_dl/1030300.zip
+[Log] LuaTools: Sending .../1030300.zip to Launcher...</pre>
+          </div>
+        </div>
+
+        <div class="panel">
+          <span class="panel-label lbl-green">3. ACCELA WebSocket CM (:443)</span>
+          <div class="code-wrap">
+            <div class="code-bar"><span>~/.local/share/ACCELA/logs/accela_*.log</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>GET /ISteamDirectory/GetCMListForConnect/v1/?cellid=0&amp;cmtype=websockets 200
+Attempting connection to ('cmp2-fra1.steamserver.net', 443)
+WebSocket negotiation complete. Connected.
+Logon completed
+steam.client fetch successful.
+Found official install directory: Hollow Knight Silksong
+Found official buildid: 27374781
+Zip processing task completed successfully.</pre>
+          </div>
+        </div>
+
+        <div class="panel">
+          <span class="panel-label lbl-green">4. RPC &amp; PNA Preflight Check</span>
+          <div class="code-wrap">
+            <div class="code-bar"><span>curl OPTIONS &amp; POST 127.0.0.1:38495/rpc</span><button type="button" class="copy-btn">Copy</button></div>
+<pre>HTTP/1.0 200 OK
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Private-Network: true
+
+{"success": true, "result": "{\"success\": true, \"exists\": false}"}
+{"language": "en", "theme": "original", "donateKeys": false}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- File Map -->
+    <section id="inventory">
+      <div class="section-head">
+        <div>
+          <h2>Modified Files &amp; Rollback Inventory</h2>
+          <p class="section-desc">Every path touched during the repair and where pre-update backups are kept locally.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Component</th>
+              <th>Path</th>
+              <th>Change Summary</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Millennium Core</td>
+              <td><code>/usr/lib/millennium/*</code></td>
+              <td>Upgraded to official <code>v3.7.0</code> (SHA-256 verified) with 64-bit <code>steamrt64</code> &amp; <code>pvs64</code> libraries.</td>
+            </tr>
+            <tr>
+              <td>Steam Preload Hooks</td>
+              <td><code>~/.steam/steam/{ubuntu12_32,ubuntu12_64,steamrt64}/libXtst.so.6</code></td>
+              <td>Symlinked to 32-bit, <code>hhx64</code>, and container <code>/run/host/usr/lib/millennium/libmillennium_bootstrap_x64.so</code>.</td>
+            </tr>
+            <tr>
+              <td>Millennium Themes Link</td>
+              <td><code>~/.local/share/Steam/millennium/themes/LuaTools</code></td>
+              <td>Symlinked to <code>../../steamui/LuaTools</code> so <code>millennium.host/v1/themes/LuaTools/...</code> returns 200 OK.</td>
+            </tr>
+            <tr>
+              <td>LuaTools Plugin</td>
+              <td><code>~/.local/share/millennium/plugins/luatools/</code></td>
+              <td>Upgraded 1.7 &rarr; 1.9, rebuilt <code>.venv</code> for Python 3.15, hardened <code>main.lua</code>, <code>web_bridge_server.py</code>, and <code>luatools.js</code>.</td>
+            </tr>
+            <tr>
+              <td>Privacy Settings</td>
+              <td><code>backend/data/settings.json</code> &amp; <code>backend/settings/options.py</code></td>
+              <td>Disabled <code>donateKeys</code> (<code>false</code>) and switched default to <code>False</code>.</td>
+            </tr>
+            <tr>
+              <td>Host RPC Daemon</td>
+              <td><code>~/.config/systemd/user/luatools-bridge.service</code></td>
+              <td>Runs <code>web_bridge_server.py</code> on host Python 3.15 outside Steam&rsquo;s <code>pressure-vessel</code> container.</td>
+            </tr>
+            <tr>
+              <td>ACCELA WebSocket Shim</td>
+              <td><code>~/.local/share/ACCELA/ws_patch/sitecustomize.py</code> &amp; <code>run.sh</code></td>
+              <td>Routes <code>steam.client</code> through WebSockets on port <code>443</code> with timeouts, bypassing blocked TCP <code>27017</code>.</td>
+            </tr>
+            <tr>
+              <td>Local Backups</td>
+              <td><code>~/.gemini/antigravity/scratch/{luatools_backup_1.7,luatools_venv_old_3.14}</code></td>
+              <td>Preserved untouched copies of the original LuaTools 1.7 plugin and Python 3.14 venv for instant rollback.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <span>Documented by <a href="https://github.com/Akramx15" target="_blank" rel="noopener">@Akramx15</a> &bull; Verified December 16, 2026</span>
+      <span><a href="https://github.com/Akramx15/steam-linux-stack-fix" target="_blank" rel="noopener">View Source &amp; Scripts on GitHub</a></span>
+    </footer>
+  </main>
+
+  <script>
+    const ARCH_DETAILS = {
+      headcrab: {
+        title: '01 \u2022 Headcrab (h3adcr-b) + SLSsteam.so',
+        body: '<strong>Role:</strong> Headcrab wraps <code>~/.local/share/Steam/steam.sh</code>, checks <code>package/steam_client_steamrt64.manifest</code> against <code>HeadcrabCompatibleClientVer=1794536281</code>, keeps <code>steam.cfg</code> inhibiting client auto-updates, and injects <code>SLSsteam.so</code> via <code>LD_AUDIT</code>.',
+        fix: '<strong>Resolved:</strong> Once Steam completed its package download, <code>steam_client_steamrt64.manifest</code> matched version <code>1794536281</code> and <code>SLSsteam.so</code> loaded cleanly.'
+      },
+      millennium: {
+        title: '02 \u2022 Millennium v3.7.0 (64-bit SteamRT3)',
+        body: '<strong>Role:</strong> Hooks <code>steamrt64/steam</code> and <code>steamwebhelper</code> inside the <code>pressure-vessel</code> container using <code>/run/host/usr/lib/millennium/libmillennium_bootstrap_x64.so</code>, enabling CDP network interception and <code>Page.setBypassCSP</code>.',
+        fix: '<strong>Resolved:</strong> Upgraded from the legacy 32-bit April build to official <code>v3.7.0</code> and updated all three <code>libXtst.so.6</code> symlinks.'
+      },
+      cef: {
+        title: '03 \u2022 Store WebView Injection (millennium.host + SDK Bridge)',
+        body: '<strong>Role:</strong> <code>http_hooks.cc</code> injects <code>luatools_bridge.js</code> and <code>luatools.js</code> via <code>https://millennium.host/v1/themes/LuaTools/...</code> into Steam Store pages, and <code>luatools_bridge.js</code> forwards <code>Millennium.callServerMethod(\'luatools\', ...)</code> to <code>127.0.0.1:38495/rpc</code>.',
+        fix: '<strong>Resolved:</strong> Linked <code>millennium/themes/LuaTools</code> &rarr; <code>steamui/LuaTools</code>, wrapped <code>window.Millennium</code> via <code>Object.defineProperty</code> so SDK v3.7 cannot clobber it, and guarded <code>MutationObserver</code>.'
+      },
+      systemd: {
+        title: '04 \u2022 Host User Service (luatools-bridge.service)',
+        body: '<strong>Role:</strong> Runs <code>web_bridge_server.py</code> under Python 3.15 outside Steam\u2019s container so Store UI RPC calls succeed even though <code>python3</code> does not exist inside <code>pressure-vessel</code>.',
+        fix: '<strong>Resolved:</strong> Rebuilt <code>.venv</code> for Python 3.15, added <code>Access-Control-Allow-Private-Network: true</code> for Chrome 126, disabled <code>donateKeys</code>, and registered a persistent systemd user unit.'
+      },
+      accela: {
+        title: '05 \u2022 ACCELA + DepotDownloader.dll (WebSocket CM :443)',
+        body: '<strong>Role:</strong> Processes Lua/manifest ZIPs, fetches app/depot metadata via <code>steam.client</code>, and spawns <code>dotnet DepotDownloader.dll</code> (SteamKit2) to fetch game depots.',
+        fix: '<strong>Resolved:</strong> Port <code>27017</code> was silently dropped (<code>SYN-SENT</code>). Added <code>ws_patch/sitecustomize.py</code> via <code>PYTHONPATH</code> in <code>run.sh</code> to force <code>PROTOCOL_WEBSOCKET</code> on port <code>443</code> with timeouts.'
+      }
+    };
+
+    document.querySelectorAll('#archFlow .arch-node').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#archFlow .arch-node').forEach((n) => n.classList.remove('active'));
+        btn.classList.add('active');
+        const info = ARCH_DETAILS[btn.dataset.node];
+        const detail = document.getElementById('archDetail');
+        detail.innerHTML = `<h3>${info.title}</h3><p>${info.body}</p><p>${info.fix}</p>`;
+      });
+    });
+
+    // Stage filtering & search
+    let activeFilter = 'all';
+    const filterBtns = document.querySelectorAll('.filter-btn');
+    const searchInput = document.getElementById('stageSearch');
+    const stageCards = document.querySelectorAll('.stage-card');
+
+    function applyStageFilters() {
+      const q = searchInput.value.trim().toLowerCase();
+      stageCards.forEach((card) => {
+        const cats = (card.dataset.cat || '').split(/\s+/);
+        const matchCat = activeFilter === 'all' || cats.includes(activeFilter);
+        const matchText = !q || card.textContent.toLowerCase().includes(q);
+        card.style.display = (matchCat && matchText) ? '' : 'none';
+      });
+    }
+
+    filterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        filterBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeFilter = btn.dataset.filter;
+        applyStageFilters();
+      });
+    });
+    searchInput.addEventListener('input', applyStageFilters);
+
+    // Patch tabs
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // Copy buttons
+    document.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const pre = btn.closest('.code-wrap').querySelector('pre');
+        try {
+          await navigator.clipboard.writeText(pre.textContent);
+          const orig = btn.textContent;
+          btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = orig; }, 1400);
+        } catch (_) {
+          btn.textContent = 'Failed';
+        }
+      });
+    });
+  </script>
+</body>
+</html>
