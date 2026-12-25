@@ -57,11 +57,33 @@ Apply userspace fixes (themes symlink, protected `luatools_bridge.js`, `luatools
 ./scripts/apply-all-fixes.sh
 ```
 
+Future-proof against strict canonical VFS confinement by copying `steamui/LuaTools/` directly into `millennium/themes/LuaTools/` instead of symlinking:
+
+```bash
+./scripts/apply-all-fixes.sh --copy-theme
+```
+
 > **Note:** Upgrading Millennium binaries in `/usr/lib/millennium` requires administrator privileges (`curl -fsSL "https://steambrew.app/install.sh" | bash`). Everything in `scripts/apply-all-fixes.sh` operates strictly in `$HOME`.
 
 ---
 
+## Millennium v3.8.0 & v3.9.0 Compatibility Audit (`2026-12-25`)
+
+Static audit against `SteamClientHomebrew/Millennium` `v3.7.0..v3.9.0` upstream diffs:
+
+| Release | Commit | Change | Impact on This Stack |
+|---|---|---|---|
+| `v3.7.0` | `779f7a0` | `RTLD_LAZY \| RTLD_LOCAL \| RTLD_DEEPBIND`, `-fno-gnu-unique`, `-Wl,--exclude-libs,ALL` | Prevents `libstdc++` symbol collisions under SteamRT3 (`steamrt64`). |
+| `v3.8.0` | `12ff47d` | Bootstrap loads `libmillennium_x64.so` from its own directory; adds `/run/parent/usr/lib/x86_64-linux-gnu` to RPATH | Keeps container-relative `steamrt64/libXtst.so.6` preload working and locates OpenSSL under Flatpak. |
+| `v3.9.0` | `04bfb68` | Adds `vfs_access::confine()` (checks `millennium.host/v1/themes/` against `<millennium>/themes` via `path.lexically_normal()`), echoes request `Origin` + `Vary: Origin` instead of `*`, and restricts non-permitted origins | The `millennium/themes/LuaTools → ../../steamui/LuaTools` symlink **still passes** `lexically_normal()` today. Use `--copy-theme` if a future release switches to `weakly_canonical()`. |
+| `v3.9.0` | `04bfb68` | Adds `ffi_access` (web pages only receive `binding_name` & `plugin_console_binding_name`, blocks `core` mutations, redacts `Core_GetBackendConfig` to `themes`, isolates `checkout.steampowered.com` as `styles_only`) | Non-`core` plugins (e.g. `luatools`) stay allowed on Steam origins. `luatools_bridge.js` forwards `luatools` RPCs directly to `127.0.0.1:38495/rpc`, and Steam-origin guards still allow `window.Millennium` wrapping. |
+| `v3.9.0` | `2d9a274`, `e8d4da7`, `2f97a5a` | Keeps WebKit sessions attached across navigation; adds hook-missing UI notice and missing-export SDK warnings | Helpful diagnostics if `steamrt64/libXtst.so.6` is overwritten by a Steam update. |
+
+---
+
 ## Verified Behavior
+
+Verified live on Linux (`steamrt64`, Millennium **v3.7.0**, 2026-12-16); `v3.8.0`/`v3.9.0` compatibility above is audited statically against upstream release diffs:
 
 - **SLSsteam (`steamrt64`):** `Loaded successfully` in `~/.SLSsteam.log`.
 - **Millennium v3.7.0:** Injected into `steamrt64/steam` and `steamwebhelper`; Store UI injects LuaTools button and context menu items.

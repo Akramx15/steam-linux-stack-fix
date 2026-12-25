@@ -1086,8 +1086,53 @@ Access-Control-Allow-Private-Network: true
       </div>
     </section>
 
+    <section>
+      <div class="section-head">
+        <h2>Millennium v3.8.0 &amp; v3.9.0 Compatibility Audit</h2>
+        <span class="badge badge-blue">Static Audit &bull; Dec 25, 2026</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Release</th>
+              <th>Upstream Commit</th>
+              <th>Change</th>
+              <th>Stack Impact</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>v3.7.0</code></td>
+              <td><code>779f7a0</code></td>
+              <td><code>RTLD_LOCAL | RTLD_DEEPBIND</code>, <code>-fno-gnu-unique</code>, <code>--exclude-libs,ALL</code></td>
+              <td>Prevents <code>libstdc++</code> collisions under SteamRT3 (<code>steamrt64</code>).</td>
+            </tr>
+            <tr>
+              <td><code>v3.8.0</code></td>
+              <td><code>12ff47d</code></td>
+              <td>Loads <code>libmillennium_x64.so</code> from bootstrap dir; adds <code>/run/parent/usr/lib/x86_64-linux-gnu</code> RPATH</td>
+              <td>Preserves container-relative <code>libXtst.so.6</code> hook; fixes Flatpak OpenSSL lookup.</td>
+            </tr>
+            <tr>
+              <td><code>v3.9.0</code></td>
+              <td><code>04bfb68</code></td>
+              <td><code>vfs_access::confine()</code> via <code>lexically_normal()</code> + <code>Origin</code> echo instead of <code>*</code></td>
+              <td><code>themes/LuaTools</code> symlink still works in <code>v3.9.0</code>; <code>--copy-theme</code> avoids future symlink rejection.</td>
+            </tr>
+            <tr>
+              <td><code>v3.9.0</code></td>
+              <td><code>04bfb68</code></td>
+              <td><code>ffi_access</code> restricts web pages from <code>core</code> APIs and isolates checkout</td>
+              <td>Non-<code>core</code> plugins (<code>luatools</code>) remain allowed; <code>luatools_bridge.js</code> still routes to <code>127.0.0.1:38495/rpc</code>.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
     <footer>
-      <span>Documented by <a href="https://github.com/Akramx15" target="_blank" rel="noopener">@Akramx15</a> &bull; Verified December 16, 2026</span>
+      <span>Documented by <a href="https://github.com/Akramx15" target="_blank" rel="noopener">@Akramx15</a> &bull; Verified Dec 16, 2026 &bull; v3.9.0 Audit Dec 25, 2026</span>
       <span><a href="https://github.com/Akramx15/steam-linux-stack-fix" target="_blank" rel="noopener">View Source &amp; Scripts on GitHub</a></span>
     </footer>
   </main>

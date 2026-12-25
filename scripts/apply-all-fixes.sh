@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Idempotent userspace fixer for Millennium v3.7 + LuaTools v1.9 + ACCELA on Linux.
+# Idempotent userspace fixer for Millennium v3.7-v3.9 + LuaTools v1.9 + ACCELA on Linux.
 
 DRY_RUN=0
-if [[ "${1:-}" == "--dry-run" || "${1:-}" == "-n" ]]; then
-    DRY_RUN=1
-elif [[ $# -gt 0 ]]; then
-    echo "Usage: $0 [--dry-run]" >&2
-    exit 1
-fi
+COPY_THEME=0
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run|-n)
+            DRY_RUN=1
+            ;;
+        --copy-theme)
+            COPY_THEME=1
+            ;;
+        *)
+            echo "Usage: $0 [--dry-run] [--copy-theme]" >&2
+            exit 1
+            ;;
+    esac
+done
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 STEAM_DIR="${HOME}/.local/share/Steam"
@@ -31,9 +40,15 @@ log "Checking Steam directories..."
 if [[ ! -d "$STEAM_DIR" ]]; then
     log "Warning: $STEAM_DIR does not exist; skipping Steam-specific symlinks."
 else
-    log "Ensuring Millennium v3.7 theme symlink for LuaTools..."
+    log "Ensuring Millennium v3.7-v3.9 theme path for LuaTools..."
     run "mkdir -p \"$STEAM_DIR/millennium/themes\" \"$STEAM_DIR/steamui/LuaTools\""
-    run "ln -sfn \"../../steamui/LuaTools\" \"$STEAM_DIR/millennium/themes/LuaTools\""
+    if [[ "$COPY_THEME" -eq 1 ]]; then
+        log "Using real directory copy (--copy-theme) for Millennium v3.9+ future-proofing..."
+        run "rm -rf \"$STEAM_DIR/millennium/themes/LuaTools\" && mkdir -p \"$STEAM_DIR/millennium/themes/LuaTools\""
+        run "cp -a \"$STEAM_DIR/steamui/LuaTools/.\" \"$STEAM_DIR/millennium/themes/LuaTools/\""
+    else
+        run "ln -sfn \"../../steamui/LuaTools\" \"$STEAM_DIR/millennium/themes/LuaTools\""
+    fi
 
     if [[ -d "/usr/lib/millennium" && -d "$STEAM_LINK" ]]; then
         log "Ensuring Millennium 32/64/steamrt64 libXtst.so.6 preload symlinks..."
@@ -50,6 +65,9 @@ else
 
     log "Installing non-clobbering luatools_bridge.js..."
     run "cp -f \"$REPO_ROOT/patches/luatools/luatools_bridge.js\" \"$STEAM_DIR/steamui/LuaTools/luatools_bridge.js\""
+    if [[ "$COPY_THEME" -eq 1 ]]; then
+        run "cp -f \"$REPO_ROOT/patches/luatools/luatools_bridge.js\" \"$STEAM_DIR/millennium/themes/LuaTools/luatools_bridge.js\""
+    fi
 fi
 
 if [[ -d "$LUATOOLS_DIR" ]]; then
